@@ -182,7 +182,7 @@ class Users_Command extends WP_CLI_Command {
 
 		$defaults = Utils\get_flag_value( $assoc_args, 'defaults', false ) ? '' : ' --no-defaults';
 		// --binary-mode keeps the client from turning CRLF in the statements (and so in passwords) into LF.
-		$command = Utils\force_env_on_nix_systems( Utils\get_mysql_binary_path() . $defaults . ' --no-auto-rehash --batch --binary-mode' )
+		$command = Utils\force_env_on_nix_systems( escapeshellarg( Utils\get_mysql_binary_path() ) . $defaults . ' --no-auto-rehash --batch --binary-mode' )
 			. Utils\assoc_args_to_str( $mysql_args );
 
 		WP_CLI::debug( "Final MySQL command: {$command}", 'db' );

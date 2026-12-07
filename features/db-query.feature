@@ -83,13 +83,13 @@ Feature: Query the database with WordPress' MySQL config
     Given a WP install
 
     When I try `wp db query --defaults --debug`
-    Then STDERR should match #Debug \(db\): Running shell command: /([^/]+/)+(mysql|mariadb) --no-auto-rehash#
+    Then STDERR should match #Debug \(db\): Running shell command: '/([^/]+/)+(mysql|mariadb)' --no-auto-rehash#
 
     When I try `wp db query --debug`
-    Then STDERR should match #Debug \(db\): Running shell command: /([^/]+/)+(mysql|mariadb) --no-defaults --no-auto-rehash#
+    Then STDERR should match #Debug \(db\): Running shell command: '/([^/]+/)+(mysql|mariadb)' --no-defaults --no-auto-rehash#
 
     When I try `wp db query --no-defaults --debug`
-    Then STDERR should match #Debug \(db\): Running shell command: /([^/]+/)+(mysql|mariadb) --no-defaults --no-auto-rehash#
+    Then STDERR should match #Debug \(db\): Running shell command: '/([^/]+/)+(mysql|mariadb)' --no-defaults --no-auto-rehash#
 
   # `wp db query` adapts the session SQL mode to be WordPress-compatible the same
   # way `wp db import` does: via --init-command on the query's own connection, with

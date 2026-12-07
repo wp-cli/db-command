@@ -154,13 +154,13 @@ Feature: Check the database
     Given a WP install
 
     When I try `wp db check --defaults --debug`
-    Then STDERR should match #Debug \(db\): Running shell command: /([^/]+/)+(mysqlcheck|mariadb-check) %s#
+    Then STDERR should match #Debug \(db\): Running shell command: '/([^/]+/)+(mysqlcheck|mariadb-check)' '[^']+'#
 
     When I try `wp db check --debug`
-    Then STDERR should match #Debug \(db\): Running shell command: /([^/]+/)+(mysqlcheck|mariadb-check) --no-defaults %s#
+    Then STDERR should match #Debug \(db\): Running shell command: '/([^/]+/)+(mysqlcheck|mariadb-check)' --no-defaults '[^']+'#
 
     When I try `wp db check --no-defaults --debug`
-    Then STDERR should match #Debug \(db\): Running shell command: /([^/]+/)+(mysqlcheck|mariadb-check) --no-defaults %s#
+    Then STDERR should match #Debug \(db\): Running shell command: '/([^/]+/)+(mysqlcheck|mariadb-check)' --no-defaults '[^']+'#
 
   @require-mysql-or-mariadb
   Scenario: Empty DB credentials should not cause empty parameter errors
