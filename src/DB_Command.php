@@ -481,7 +481,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = sprintf(
 			'%s%s --no-auto-rehash',
-			escapeshellarg( Utils\get_mysql_binary_path() ),
+			self::get_escaped_mysql_binary_path(),
 			$this->get_defaults_flag_string( $assoc_args )
 		);
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
@@ -629,7 +629,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = sprintf(
 			'%s%s --no-auto-rehash',
-			escapeshellarg( Utils\get_mysql_binary_path() ),
+			self::get_escaped_mysql_binary_path(),
 			$this->get_defaults_flag_string( $assoc_args )
 		);
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
@@ -919,7 +919,7 @@ class DB_Command extends WP_CLI_Command {
 		list( $stdout, $stderr, $exit_code ) = self::run(
 			sprintf(
 				'%s%s --no-auto-rehash --batch --skip-column-names',
-				escapeshellarg( Utils\get_mysql_binary_path() ),
+				self::get_escaped_mysql_binary_path(),
 				$this->get_defaults_flag_string( $assoc_args )
 			),
 			[ 'execute' => $query ],
@@ -1069,7 +1069,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = sprintf(
 			'%s%s --no-auto-rehash',
-			escapeshellarg( Utils\get_mysql_binary_path() ),
+			self::get_escaped_mysql_binary_path(),
 			$this->get_defaults_flag_string( $assoc_args )
 		);
 
@@ -1693,7 +1693,7 @@ class DB_Command extends WP_CLI_Command {
 			list( $stdout, $stderr, $exit_code ) = self::run(
 				sprintf(
 					'%s%s --no-auto-rehash --batch --skip-column-names',
-					escapeshellarg( Utils\get_mysql_binary_path() ),
+					self::get_escaped_mysql_binary_path(),
 					$defaults_flag
 				),
 				array_merge(
@@ -2318,7 +2318,7 @@ class DB_Command extends WP_CLI_Command {
 		self::run(
 			sprintf(
 				'%s%s --no-auto-rehash',
-				escapeshellarg( Utils\get_mysql_binary_path() ),
+				self::get_escaped_mysql_binary_path(),
 				$this->get_defaults_flag_string( $assoc_args )
 			),
 			array_merge( [ 'execute' => $query ], $mysql_args )
@@ -2752,6 +2752,17 @@ class DB_Command extends WP_CLI_Command {
 		} else {
 			$mysql_args['init-command'] = $sql_mode_compat;
 		}
+	}
+
+	/**
+	 * Get the path to the mysql or mariadb binary, escaped for use in a shell command.
+	 *
+	 * The path may contain spaces (e.g. `C:\Program Files\...`), so it must not be used unescaped.
+	 *
+	 * @return string Escaped binary path.
+	 */
+	private static function get_escaped_mysql_binary_path() {
+		return escapeshellarg( Utils\get_mysql_binary_path() );
 	}
 
 	/**
