@@ -291,12 +291,8 @@ class DB_Command extends WP_CLI_Command {
 			WP_CLI::error( 'The mysqlcheck or mariadb-check binary is not available.' );
 		}
 
-		$command = sprintf(
-			'%s%s %s',
-			$check_command,
-			$this->get_defaults_flag_string( $assoc_args ),
-			'%s'
-		);
+		// Escape the binary path too, as it may contain spaces (e.g. `C:\Program Files\...`).
+		$command = Utils\esc_cmd( '%s' . $this->get_defaults_flag_string( $assoc_args ) . ' %s', $check_command, DB_NAME );
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
 
 		$assoc_args['check'] = true;
@@ -307,7 +303,7 @@ class DB_Command extends WP_CLI_Command {
 		}
 
 		self::run(
-			Utils\esc_cmd( $command, DB_NAME ),
+			$command,
 			$assoc_args
 		);
 
@@ -357,12 +353,8 @@ class DB_Command extends WP_CLI_Command {
 			WP_CLI::error( 'The mysqlcheck or mariadb-check binary is not available.' );
 		}
 
-		$command = sprintf(
-			'%s%s %s',
-			$check_command,
-			$this->get_defaults_flag_string( $assoc_args ),
-			'%s'
-		);
+		// Escape the binary path too, as it may contain spaces (e.g. `C:\Program Files\...`).
+		$command = Utils\esc_cmd( '%s' . $this->get_defaults_flag_string( $assoc_args ) . ' %s', $check_command, DB_NAME );
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
 
 		$assoc_args['optimize'] = true;
@@ -373,7 +365,7 @@ class DB_Command extends WP_CLI_Command {
 		}
 
 		self::run(
-			Utils\esc_cmd( $command, DB_NAME ),
+			$command,
 			$assoc_args
 		);
 
@@ -423,12 +415,8 @@ class DB_Command extends WP_CLI_Command {
 			WP_CLI::error( 'The mysqlcheck or mariadb-check binary is not available.' );
 		}
 
-		$command = sprintf(
-			'%s%s %s',
-			$check_command,
-			$this->get_defaults_flag_string( $assoc_args ),
-			'%s'
-		);
+		// Escape the binary path too, as it may contain spaces (e.g. `C:\Program Files\...`).
+		$command = Utils\esc_cmd( '%s' . $this->get_defaults_flag_string( $assoc_args ) . ' %s', $check_command, DB_NAME );
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
 
 		$assoc_args['repair'] = true;
@@ -439,7 +427,7 @@ class DB_Command extends WP_CLI_Command {
 		}
 
 		self::run(
-			Utils\esc_cmd( $command, DB_NAME ),
+			$command,
 			$assoc_args
 		);
 
@@ -493,7 +481,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = sprintf(
 			'%s%s --no-auto-rehash',
-			Utils\get_mysql_binary_path(),
+			escapeshellarg( Utils\get_mysql_binary_path() ),
 			$this->get_defaults_flag_string( $assoc_args )
 		);
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
@@ -641,7 +629,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = sprintf(
 			'%s%s --no-auto-rehash',
-			Utils\get_mysql_binary_path(),
+			escapeshellarg( Utils\get_mysql_binary_path() ),
 			$this->get_defaults_flag_string( $assoc_args )
 		);
 		WP_CLI::debug( "Running shell command: {$command}", 'db' );
@@ -831,8 +819,11 @@ class DB_Command extends WP_CLI_Command {
 			$assoc_args['default-character-set'] = self::ENCODING_UTF8MB4;
 		}
 
-		$initial_command = sprintf( "{$mysqldump_binary}%s ", $this->get_defaults_flag_string( $assoc_args ) );
-		WP_CLI::debug( "Running initial shell command: {$initial_command}", 'db' );
+		$defaults_flag = $this->get_defaults_flag_string( $assoc_args );
+		// The binary path may contain spaces (e.g. `C:\Program Files\...`), so it is escaped:
+		// it goes through esc_cmd() as an argument below, so a `%` in it is not taken as a placeholder.
+		WP_CLI::debug( 'Running initial shell command: ' . escapeshellarg( $mysqldump_binary ) . $defaults_flag, 'db' );
+		$initial_command = '%s' . $defaults_flag . ' ';
 
 		$default_arguments = [ '%s' ];
 
@@ -846,7 +837,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = $initial_command . implode( ' ', $default_arguments );
 
-		$command_esc_args = [ DB_NAME ];
+		$command_esc_args = [ $mysqldump_binary, DB_NAME ];
 
 		$has_tables = isset( $assoc_args['tables'] );
 
@@ -928,7 +919,7 @@ class DB_Command extends WP_CLI_Command {
 		list( $stdout, $stderr, $exit_code ) = self::run(
 			sprintf(
 				'%s%s --no-auto-rehash --batch --skip-column-names',
-				Utils\get_mysql_binary_path(),
+				escapeshellarg( Utils\get_mysql_binary_path() ),
 				$this->get_defaults_flag_string( $assoc_args )
 			),
 			[ 'execute' => $query ],
@@ -954,12 +945,12 @@ class DB_Command extends WP_CLI_Command {
 	/**
 	 * Check whether a shell command advertises support for a specific option in `--help`.
 	 *
-	 * @param string $command Base shell command to inspect.
+	 * @param string $command Path to the binary to inspect (unescaped).
 	 * @param string $option  Option name to look for.
 	 * @return bool Whether the option is listed in help output.
 	 */
 	private function command_supports_option( $command, $option ) {
-		$result = Process::create( "{$command} --help" )->run();
+		$result = Process::create( escapeshellarg( $command ) . ' --help' )->run();
 
 		return false !== strpos( $result->stdout . $result->stderr, $option );
 	}
@@ -1078,7 +1069,7 @@ class DB_Command extends WP_CLI_Command {
 
 		$command = sprintf(
 			'%s%s --no-auto-rehash',
-			Utils\get_mysql_binary_path(),
+			escapeshellarg( Utils\get_mysql_binary_path() ),
 			$this->get_defaults_flag_string( $assoc_args )
 		);
 
@@ -1702,7 +1693,7 @@ class DB_Command extends WP_CLI_Command {
 			list( $stdout, $stderr, $exit_code ) = self::run(
 				sprintf(
 					'%s%s --no-auto-rehash --batch --skip-column-names',
-					Utils\get_mysql_binary_path(),
+					escapeshellarg( Utils\get_mysql_binary_path() ),
 					$defaults_flag
 				),
 				array_merge(
@@ -1740,7 +1731,7 @@ class DB_Command extends WP_CLI_Command {
 			$check_command = Utils\get_sql_check_command();
 			if ( ! $skip_check && '' !== $check_command && $status['tables'] > 0 ) {
 				list( $stdout, , $exit_code ) = self::run(
-					Utils\esc_cmd( sprintf( '%s%s %s', $check_command, $defaults_flag, '%s' ), DB_NAME ),
+					Utils\esc_cmd( '%s' . $defaults_flag . ' %s', $check_command, DB_NAME ),
 					array_merge(
 						$mysql_args,
 						[
@@ -2327,7 +2318,7 @@ class DB_Command extends WP_CLI_Command {
 		self::run(
 			sprintf(
 				'%s%s --no-auto-rehash',
-				Utils\get_mysql_binary_path(),
+				escapeshellarg( Utils\get_mysql_binary_path() ),
 				$this->get_defaults_flag_string( $assoc_args )
 			),
 			array_merge( [ 'execute' => $query ], $mysql_args )
