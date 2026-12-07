@@ -27,7 +27,7 @@ Feature: Run database commands when the client binaries live in a path with spac
     When I run `env PATH="{RUN_DIR}/bin with spaces:$PATH" wp db status`
     Then STDOUT should contain:
       """
-      Check Status:
+      Check Status:      OK
       """
     And STDOUT should not contain:
       """
