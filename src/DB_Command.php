@@ -835,6 +835,24 @@ class DB_Command extends WP_CLI_Command {
 			$default_arguments[] = '--no-tablespaces';
 		}
 
+		/*
+		 * On servers with GTIDs enabled, mysqldump writes
+		 * SET @@GLOBAL.GTID_PURGED statements into the dump by default.
+		 * Importing such a dump back into the same server fails with
+		 * ERROR 3546 (the GTID set overlaps @@GLOBAL.GTID_EXECUTED), and
+		 * importing as a user without SUPER/SYSTEM_VARIABLES_ADMIN fails
+		 * with ERROR 1227, so the dump cannot be restored at all. A
+		 * WordPress site export does not need to restore GTIDs, so turn
+		 * them off by default, as mysqldump's own warning suggests.
+		 * Users who need GTIDs can pass --set-gtid-purged explicitly.
+		 * Only add the flag when the dump client supports it, as
+		 * MariaDB's client may not.
+		 */
+		if ( ! isset( $assoc_args['set-gtid-purged'] )
+			&& $this->command_supports_option( $mysqldump_binary, 'set-gtid-purged' ) ) {
+			$default_arguments[] = '--set-gtid-purged=OFF';
+		}
+
 		$command = $initial_command . implode( ' ', $default_arguments );
 
 		$command_esc_args = [ $mysqldump_binary, DB_NAME ];
