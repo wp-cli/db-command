@@ -284,7 +284,6 @@ Feature: Search through the database
       """
     And the return code should be 0
 
-  @require-wp-4.0
   Scenario: Search on a multisite install
     Given a WP multisite install
     And I run `wp site create --slug=foo`
