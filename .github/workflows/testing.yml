@@ -13,3 +13,30 @@ on:
 jobs:
   test:
     uses: wp-cli/.github/.github/workflows/reusable-testing.yml@main
+    with:
+      # Cover the remaining active MariaDB LTS and the latest MySQL innovation
+      # release here rather than across every WP-CLI package, and run the oldest
+      # recommended MariaDB LTS on pull requests as well.
+      matrix: |
+        {
+          "include": [
+            {
+              "php": "8.6",
+              "wp": "trunk",
+              "mysql": "mysql-26.10"
+            },
+            {
+              "php": "8.6",
+              "wp": "trunk",
+              "mysql": "mariadb-10.11",
+              "dbtype": "mariadb"
+            },
+            {
+              "php": "8.6",
+              "wp": "trunk",
+              "mysql": "mariadb-11.8",
+              "dbtype": "mariadb"
+            }
+          ],
+          "exclude": []
+        }
