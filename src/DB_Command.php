@@ -677,6 +677,11 @@ class DB_Command extends WP_CLI_Command {
 	 * `DB_PASSWORD` database credentials specified in wp-config.php. Accepts any valid [`mysqldump` flags](https://dev.mysql.com/doc/en/mysqldump.html#mysqldump-option-summary).
 	 * Requires `mysqldump` or `mariadb-dump` client binary to be available.
 	 *
+	 * Passes `--set-gtid-purged=OFF` by default when the dump client supports it,
+	 * so dumps from GTID-enabled servers can be imported back into the same server
+	 * or without global privileges. Pass `--set-gtid-purged=AUTO` to keep GTID
+	 * statements, e.g. when seeding a replica.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [<file>]
@@ -751,6 +756,10 @@ class DB_Command extends WP_CLI_Command {
 	 *
 	 *     # Skip data of certain tables from the exported database
 	 *     $ wp db export --exclude_tables_data=wp_actionscheduler_logs
+	 *     Success: Exported to 'wordpress_dbase-db72bb5.sql'.
+	 *
+	 *     # Export database and keep GTID statements (e.g. to seed a replica)
+	 *     $ wp db export --set-gtid-purged=AUTO
 	 *     Success: Exported to 'wordpress_dbase-db72bb5.sql'.
 	 *
 	 *     # Export database to STDOUT.
@@ -968,9 +977,14 @@ class DB_Command extends WP_CLI_Command {
 	 * @return bool Whether the option is listed in help output.
 	 */
 	private function command_supports_option( $command, $option ) {
-		$result = Process::create( escapeshellarg( $command ) . ' --help' )->run();
+		static $help_output = [];
 
-		return false !== strpos( $result->stdout . $result->stderr, $option );
+		if ( ! isset( $help_output[ $command ] ) ) {
+			$result                  = Process::create( escapeshellarg( $command ) . ' --help' )->run();
+			$help_output[ $command ] = $result->stdout . $result->stderr;
+		}
+
+		return false !== strpos( $help_output[ $command ], $option );
 	}
 
 	/**

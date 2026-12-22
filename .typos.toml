@@ -5,6 +5,5 @@ extend-ignore-re = [
 	"(#|//)\\s*spellchecker:ignore-next-line\\n.*"
 ]
 
-[default.extend-words]
-GTID = "GTID"
+[default.extend-identifiers]
 GTIDs = "GTIDs"

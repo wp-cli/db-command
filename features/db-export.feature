@@ -107,6 +107,7 @@ Feature: Export a WordPress database
   # dump, which then cannot be imported back (ERROR 3546/1227). Export turns
   # GTIDs off by default when the dump client supports --set-gtid-purged.
   @skip-sqlite
+  @skip-windows
   Scenario: Export disables GTID purged statements by default
     Given a WP install
     And a fake-bin/mysqldump file:
