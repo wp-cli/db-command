@@ -594,7 +594,6 @@ class DB_Command extends WP_CLI_Command {
 
 		if ( $this->is_sqlite() ) {
 			// Get the query from args or STDIN.
-			$query = '';
 			if ( ! empty( $args ) ) {
 				$query = $args[0];
 			} else {
@@ -611,7 +610,6 @@ class DB_Command extends WP_CLI_Command {
 
 		if ( ! $this->is_mysql_binary_available() ) {
 			// Get the query from args or STDIN.
-			$query = '';
 			if ( ! empty( $args ) ) {
 				$query = $args[0];
 			} else {
@@ -1656,29 +1654,28 @@ class DB_Command extends WP_CLI_Command {
 		$format     = Utils\get_flag_value( $assoc_args, 'format', 'list' );
 		$skip_check = Utils\get_flag_value( $assoc_args, 'skip-check', false );
 
-		$status = [
-			'database'  => DB_NAME,
-			'tables'    => 0,
-			'size'      => 0,
-			'prefix'    => isset( $table_prefix ) && is_string( $table_prefix ) ? $table_prefix : '',
+		$database = DB_NAME;
+		$tables   = 0;
+		$prefix   = isset( $table_prefix ) && is_string( $table_prefix ) ? $table_prefix : '';
+		$details  = [
 			'engine'    => 'N/A',
 			'charset'   => 'N/A',
 			'collation' => 'N/A',
-			'check'     => $skip_check ? 'Skipped' : 'N/A',
 		];
+		$check    = $skip_check ? 'Skipped' : 'N/A';
 
 		$this->maybe_load_sqlite_dropin();
 
 		if ( $this->is_sqlite() ) {
 			global $wpdb;
 
-			$db_path            = $this->get_sqlite_db_path();
-			$status['database'] = $db_path ? basename( $db_path ) : '';
-			$status['size']     = $this->sqlite_size();
-			$status['engine']   = 'SQLite';
+			$db_path           = $this->get_sqlite_db_path();
+			$database          = $db_path ? basename( $db_path ) : '';
+			$size              = $this->sqlite_size();
+			$details['engine'] = 'SQLite';
 
 			if ( isset( $wpdb ) && $wpdb instanceof \WP_SQLite_DB ) {
-				$status['tables'] = count( $wpdb->get_col( 'SHOW TABLES' ) );
+				$tables = count( $wpdb->get_col( 'SHOW TABLES' ) );
 			}
 		} else {
 			$defaults_flag = $this->get_defaults_flag_string( $assoc_args );
@@ -1712,8 +1709,8 @@ class DB_Command extends WP_CLI_Command {
 
 			$row = array_pad( explode( "\t", trim( $stdout ) ), 8, 'NULL' );
 
-			$status['tables'] = (int) $row[0];
-			$status['size']   = (int) $row[1];
+			$tables = (int) $row[0];
+			$size   = (int) $row[1];
 
 			$columns = [
 				'engine'    => 2,
@@ -1722,14 +1719,14 @@ class DB_Command extends WP_CLI_Command {
 			];
 			foreach ( $columns as $key => $index ) {
 				if ( (int) $row[ $index ] > 1 ) {
-					$status[ $key ] = 'Mixed';
+					$details[ $key ] = 'Mixed';
 				} elseif ( '' !== $row[ $index + 1 ] && 'NULL' !== $row[ $index + 1 ] ) {
-					$status[ $key ] = $row[ $index + 1 ];
+					$details[ $key ] = $row[ $index + 1 ];
 				}
 			}
 
 			$check_command = Utils\get_sql_check_command();
-			if ( ! $skip_check && '' !== $check_command && $status['tables'] > 0 ) {
+			if ( ! $skip_check && '' !== $check_command && $tables > 0 ) {
 				list( $stdout, , $exit_code ) = self::run(
 					Utils\esc_cmd( '%s' . $defaults_flag . ' %s', $check_command, DB_NAME ),
 					array_merge(
@@ -1744,9 +1741,20 @@ class DB_Command extends WP_CLI_Command {
 					false
 				);
 
-				$status['check'] = ( 0 === $exit_code && ! preg_match( '/^error\s*:/mi', $stdout ) ) ? 'OK' : 'Error';
+				$check = ( 0 === $exit_code && ! preg_match( '/^error\s*:/mi', $stdout ) ) ? 'OK' : 'Error';
 			}
 		}
+
+		$status = [
+			'database'  => $database,
+			'tables'    => $tables,
+			'size'      => $size,
+			'prefix'    => $prefix,
+			'engine'    => $details['engine'],
+			'charset'   => $details['charset'],
+			'collation' => $details['collation'],
+			'check'     => $check,
+		];
 
 		if ( 'json' === $format ) {
 			WP_CLI::line( (string) json_encode( $status ) );
@@ -1978,9 +1986,8 @@ class DB_Command extends WP_CLI_Command {
 
 		$regex = Utils\get_flag_value( $assoc_args, 'regex', false );
 		if ( false !== $regex ) {
-			$regex_flags             = Utils\get_flag_value( $assoc_args, 'regex-flags', false );
-			$default_regex_delimiter = false;
-			$regex_delimiter         = Utils\get_flag_value( $assoc_args, 'regex-delimiter', '' );
+			$regex_flags     = Utils\get_flag_value( $assoc_args, 'regex-flags', false );
+			$regex_delimiter = Utils\get_flag_value( $assoc_args, 'regex-delimiter', '' );
 			if ( '' === $regex_delimiter ) {
 				$regex_delimiter         = chr( 1 );
 				$default_regex_delimiter = true;
