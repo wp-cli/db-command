@@ -1029,7 +1029,7 @@ class DB_Command extends WP_CLI_Command {
 			}
 
 			WP_CLI::debug( 'MySQL/MariaDB binary not available, falling back to wpdb for import.', 'db' );
-			$this->wpdb_import( (string) $sql_content, $assoc_args );
+			$this->wpdb_import( $sql_content, $assoc_args );
 			WP_CLI::success( sprintf( "Imported from '%s'.", $result_file ) );
 			return;
 		}
@@ -1060,7 +1060,7 @@ class DB_Command extends WP_CLI_Command {
 
 		if ( ! Utils\get_flag_value( $assoc_args, 'skip-optimization' ) ) {
 			$optimization_sql = 'SET unique_checks = 0; SET foreign_key_checks = 0;';
-			if ( isset( $mysql_args['init-command'] ) && '' !== trim( (string) $mysql_args['init-command'] ) ) {
+			if ( isset( $mysql_args['init-command'] ) && '' !== trim( $mysql_args['init-command'] ) ) {
 				$mysql_args['init-command'] .= '; ' . $optimization_sql;
 			} else {
 				$mysql_args['init-command'] = $optimization_sql;
