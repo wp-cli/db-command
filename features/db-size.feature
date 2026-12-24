@@ -299,10 +299,10 @@ Feature: Display database size
       KB
       """
 
-  @broken
+  # On CI, SQLite on Windows is missing the dbstat extension.
+  @skip-windows
   Scenario: Display ordered table names for a WordPress install
     Given a WP install
-    And I run `wp site empty --yes`
 
     When I run `wp db size --tables --order=asc --format=json`
     Then STDOUT should contain:
@@ -316,11 +316,27 @@ Feature: Display database size
       [{"Name":"wp_users",
       """
 
-  @broken
+  # On CI, SQLite on Windows is missing the dbstat extension.
+  @skip-windows
   Scenario: Display ordered table sizes for a WordPress install
     Given a WP install
-    And I run `wp site empty --yes`
-    And I run `wp post generate --post_type=page --post_status=draft --count=300`
+    And a generate-posts.php file:
+      """
+      <?php
+      $wpcli_db_content = str_repeat( 'a', 4096 );
+      for ( $wpcli_db_i = 0; $wpcli_db_i < 150; $wpcli_db_i++ ) {
+          wp_insert_post(
+              array(
+                  'post_title'   => "Post {$wpcli_db_i}",
+                  'post_content' => $wpcli_db_content,
+                  'post_status'  => 'draft',
+                  'post_type'    => 'page',
+              )
+          );
+      }
+      """
+    And I run `wp eval-file generate-posts.php`
+    And I run `wp db query "ANALYZE TABLE wp_posts"`
 
     When I run `wp db size --tables --order=desc --orderby=size --format=json`
     Then STDOUT should contain:

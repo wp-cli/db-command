@@ -1370,6 +1370,16 @@ class DB_Command extends WP_CLI_Command {
 
 		$is_sqlite = $this->is_sqlite();
 
+		if ( ! $is_sqlite ) {
+			// MySQL 8.0+ caches table statistics in information_schema.TABLES for 24 hours by default.
+			// Bypass the cache for this session so reported sizes reflect recent changes.
+			if ( $wpdb->get_var( "SHOW VARIABLES LIKE 'information_schema_stats_expiry'" ) ) {
+				$suppress = $wpdb->suppress_errors( true );
+				$wpdb->query( 'SET SESSION information_schema_stats_expiry = 0' );
+				$wpdb->suppress_errors( $suppress );
+			}
+		}
+
 		if ( $tables || $all_tables || $all_tables_with_prefix ) {
 
 			// Add all of the table sizes.
@@ -2113,11 +2123,11 @@ class DB_Command extends WP_CLI_Command {
 
 								// Offsets are in bytes, so need to use `strlen()` and `substr()` before using `safe_substr()`.
 								if ( $before_context && $offset && ! $append_next ) {
-									$before = \cli\safe_substr( substr( $col_val, $last_offset, $offset - $last_offset ), -$before_context, null /*length*/, false /*is_width*/, $col_encoding );
+									$before = self::get_before_context( $col_val, $last_offset, $offset, $before_context, $col_encoding );
 								}
 								if ( $after_context ) {
 									$end_offset = $offset + strlen( $match );
-									$after      = (string) \cli\safe_substr( substr( $col_val, $end_offset ), 0, $after_context, false /*is_width*/, $col_encoding );
+									$after      = self::get_after_context( $col_val, $end_offset, $after_context, $col_encoding );
 									// To lessen context duplication in output, shorten the after context if it overlaps with the next match.
 									if ( $i + 1 < $match_cnt && $end_offset + strlen( $after ) > $matches[0][ $i + 1 ][1] ) {
 										$after           = substr( $after, 0, $matches[0][ $i + 1 ][1] - $end_offset );
@@ -2444,6 +2454,93 @@ class DB_Command extends WP_CLI_Command {
 			$mysql_args['dbpass'] = $dbpass;
 		}
 		return $mysql_args;
+	}
+
+	/**
+	 * Extracts the leading context before a match without passing arbitrarily large prefixes
+	 * through `\cli\safe_substr()`, which can exhaust memory when `ext-intl` is unavailable.
+	 *
+	 * @param string      $col_val        Full column value.
+	 * @param int         $last_offset    Byte offset of the previous match (lower bound).
+	 * @param int         $offset         Byte offset of the current match (upper bound).
+	 * @param int         $before_context Number of characters of context to return.
+	 * @param string|bool $encoding       Detected or configured character encoding.
+	 * @return string
+	 */
+	private static function get_before_context( $col_val, $last_offset, $offset, $before_context, $encoding ) {
+		$before_len = $offset - $last_offset;
+
+		if ( 'UTF-8' === $encoding && $before_context > 0 && $before_len > 16384 ) {
+			$window = max( $before_context * 64, 16384 );
+
+			while ( $window < $before_len ) {
+				$slice_start = $offset - $window;
+
+				// Advance past any UTF-8 continuation bytes so the slice starts on a valid codepoint boundary.
+				while ( $slice_start < $offset && 0x80 === ( ord( $col_val[ $slice_start ] ) & 0xC0 ) ) {
+					++$slice_start;
+				}
+
+				if ( $slice_start < $offset ) {
+					$slice = substr( $col_val, $slice_start, $offset - $slice_start );
+
+					// Require strictly more graphemes than requested so any grapheme split at $slice_start is excluded.
+					if ( \cli\safe_strlen( $slice, $encoding ) > $before_context ) {
+						return (string) \cli\safe_substr( $slice, -$before_context, null, false, $encoding );
+					}
+				}
+
+				$window *= 2;
+			}
+		}
+
+		return (string) \cli\safe_substr( substr( $col_val, $last_offset, $before_len ), -$before_context, null, false, $encoding );
+	}
+
+	/**
+	 * Extracts the trailing context after a match without passing arbitrarily large suffixes
+	 * through `\cli\safe_substr()`, which can exhaust memory when `ext-intl` is unavailable.
+	 *
+	 * @param string      $col_val       Full column value.
+	 * @param int         $end_offset    Byte offset immediately after the current match.
+	 * @param int         $after_context Number of characters of context to return.
+	 * @param string|bool $encoding      Detected or configured character encoding.
+	 * @return string
+	 */
+	private static function get_after_context( $col_val, $end_offset, $after_context, $encoding ) {
+		$total_len = strlen( $col_val );
+		$after_len = $total_len - $end_offset;
+
+		if ( 'UTF-8' === $encoding && $after_context > 0 && $after_len > 16384 ) {
+			$window = max( $after_context * 64, 16384 );
+
+			while ( $window < $after_len ) {
+				$slice_end = $end_offset + $window;
+
+				// Rewind past any trailing UTF-8 continuation bytes, then drop the lead byte of an incomplete sequence.
+				if ( $slice_end < $total_len && 0x80 === ( ord( $col_val[ $slice_end ] ) & 0xC0 ) ) {
+					while ( $slice_end > $end_offset && 0x80 === ( ord( $col_val[ $slice_end - 1 ] ) & 0xC0 ) ) {
+						--$slice_end;
+					}
+					if ( $slice_end > $end_offset ) {
+						--$slice_end;
+					}
+				}
+
+				if ( $slice_end > $end_offset ) {
+					$slice = substr( $col_val, $end_offset, $slice_end - $end_offset );
+
+					// Require at least two graphemes beyond $after_context so the last included grapheme is complete.
+					if ( \cli\safe_strlen( $slice, $encoding ) > $after_context + 1 ) {
+						return (string) \cli\safe_substr( $slice, 0, $after_context, false, $encoding );
+					}
+				}
+
+				$window *= 2;
+			}
+		}
+
+		return (string) \cli\safe_substr( substr( $col_val, $end_offset ), 0, $after_context, false, $encoding );
 	}
 
 	/**

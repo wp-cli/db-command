@@ -1,7 +1,7 @@
 Feature: Display information about a given table.
 
-  # This requires conditional tags to target different DB versions, as bigint(20) is only bigint on MySQL 8.
-  @broken
+  # MySQL 8.0+ dropped integer display widths; MySQL < 8.0, MariaDB, and SQLite retain them.
+  @less-than-mysql-8.0
   Scenario: Display information about the wp_posts table
     Given a WP install
 
@@ -31,6 +31,38 @@ Feature: Display information about a given table.
       | post_type             | varchar(20)         | NO   | MUL | post                |                |
       | post_mime_type        | varchar(100)        | NO   |     |                     |                |
       | comment_count         | bigint(20)          | NO   |     | 0                   |                |
+
+  # MySQL 8.0+ omits integer display widths (e.g. bigint instead of bigint(20)).
+  @require-mysql @require-mysql-8.0
+  Scenario: Display information about the wp_posts table
+    Given a WP install
+
+    When I run `wp db columns wp_posts --format=table`
+    Then STDOUT should be a table containing rows:
+      |         Field         |      Type       | Null | Key |       Default       |     Extra      |
+      | ID                    | bigint unsigned | NO   | PRI |                     | auto_increment |
+      | post_author           | bigint unsigned | NO   | MUL | 0                   |                |
+      | post_date             | datetime        | NO   |     | 0000-00-00 00:00:00 |                |
+      | post_date_gmt         | datetime        | NO   |     | 0000-00-00 00:00:00 |                |
+      | post_content          | longtext        | NO   |     |                     |                |
+      | post_title            | text            | NO   |     |                     |                |
+      | post_excerpt          | text            | NO   |     |                     |                |
+      | post_status           | varchar(20)     | NO   |     | publish             |                |
+      | comment_status        | varchar(20)     | NO   |     | open                |                |
+      | ping_status           | varchar(20)     | NO   |     | open                |                |
+      | post_password         | varchar(255)    | NO   |     |                     |                |
+      | post_name             | varchar(200)    | NO   | MUL |                     |                |
+      | to_ping               | text            | NO   |     |                     |                |
+      | pinged                | text            | NO   |     |                     |                |
+      | post_modified         | datetime        | NO   |     | 0000-00-00 00:00:00 |                |
+      | post_modified_gmt     | datetime        | NO   |     | 0000-00-00 00:00:00 |                |
+      | post_content_filtered | longtext        | NO   |     |                     |                |
+      | post_parent           | bigint unsigned | NO   | MUL | 0                   |                |
+      | guid                  | varchar(255)    | NO   |     |                     |                |
+      | menu_order            | int             | NO   |     | 0                   |                |
+      | post_type             | varchar(20)     | NO   | MUL | post                |                |
+      | post_mime_type        | varchar(100)    | NO   |     |                     |                |
+      | comment_count         | bigint          | NO   |     | 0                   |                |
 
   Scenario: Display information about non-existing table
     Given a WP install

@@ -1104,40 +1104,53 @@ Feature: Search through the database
       """
     And STDERR should be empty
 
-  @broken
   Scenario: Search with large data
     Given a WP install
-    # Note "_utf8 X'CC88'" is combining umlaut. Doing it this way as non-ASCII stuff gets stripped due to (eventually) been put thru `escapeshellarg()` with a default C locale.
-    # Also restricted by default MySQL values for the version-dependent size of the innodb redo log file (max 10% one transaction) and `max_allowed_packet` size (16MB).
-    And I run `wp db query "INSERT INTO wp_options (option_name, option_value) VALUES ('opt_large', CONCAT(REPEAT('a', 1024 * 1024 * 8 - 9), 'o', _utf8 X'CC88', 'XYXYX'));"`
+    # Insert a ~1.2 MB value (exceeding PCRE's 65,535 repetition limit while staying within MySQL 5.6/5.7's 4 MB default max_allowed_packet)
+    # with multi-byte UTF-8 characters and combining marks on both sides of the match via PHP so non-ASCII bytes aren't stripped by shell escaping
+    # and the setup works on MySQL, MariaDB, and SQLite.
+    And a large-data.php file:
+      """
+      <?php
+      update_option( 'opt_large', str_repeat( "\xC3\xA4", 512 * 1024 ) . "o\xCC\x88XYXYXe\xCC\x81bc" . str_repeat( "\xE3\x81\x82", 65536 ), false );
+      """
+    And I run `wp eval-file large-data.php`
 
-    When I run `wp db search XYXYX --before_context=1 --stats`
+    When I run `wp db search XYXYX --before_context=1 --after_context=1 --stats`
     Then STDOUT should contain:
       """
       Success: Found 1 match
       """
     And STDOUT should contain:
       """
-      :öXYXYX
+      :öXYXYXé
       """
     And STDOUT should not contain:
       """
-      :aöXYXYX
+      :äöXYXYXé
+      """
+    And STDOUT should not contain:
+      """
+      :öXYXYXéb
       """
     And STDERR should be empty
 
-    When I run `wp db search XYXYX --regex --before_context=1 --stats`
+    When I run `wp db search XYXYX --regex --before_context=1 --after_context=1 --stats`
     Then STDOUT should contain:
       """
       Success: Found 1 match
       """
     And STDOUT should contain:
       """
-      :öXYXYX
+      :öXYXYXé
       """
     And STDOUT should not contain:
       """
-      :aöXYXYX
+      :äöXYXYXé
+      """
+    And STDOUT should not contain:
+      """
+      :öXYXYXéb
       """
     And STDERR should be empty
 
