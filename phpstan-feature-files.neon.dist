@@ -1,0 +1,12 @@
+# Opts this package into the static analysis of the PHP blocks in its feature files.
+#
+# The defaults in `phpstan/feature-files.neon` are applied first.
+
+parameters:
+	ignoreErrors:
+		# Behat Scenario Outline placeholders (e.g. `<db_path>`) are substituted
+		# before execution and may expand to an empty string.
+		-
+			identifier: notIdentical.alwaysTrue
+			message: "#^Strict comparison using !== between '' and '<[a-z_]+>' will always evaluate to true\\.$#"
+			path: */db-sqlite-path.feature_L*.php

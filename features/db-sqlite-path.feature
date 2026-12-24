@@ -1,6 +1,7 @@
 @require-sqlite
 Feature: Select the configured SQLite database for file operations
 
+  @require-bin-sqlite3
   Scenario Outline: Use the effective database path without changing another database
     Given a WP install
     When I run `wp eval 'copy( defined( "DB_PATH" ) ? DB_PATH : FQDB, "selected.sqlite" ); copy( "selected.sqlite", "other.sqlite" );'`
@@ -61,6 +62,7 @@ Feature: Select the configured SQLite database for file operations
       |                 | selected.sqlite |        |                 |         |
       |                 |                 |        | selected.sqlite | /       |
 
+  @require-bin-sqlite3
   Scenario: Resolve the recorded secret path from db-path.php
     Given a WP install
     When I run `wp eval 'mkdir( "recorded" ); copy( defined( "DB_PATH" ) ? DB_PATH : FQDB, "recorded/selected.sqlite" ); copy( "recorded/selected.sqlite", ".ht.sqlite" ); file_put_contents( "recorded/db-path.php", "<?php return " . var_export( getcwd() . "/recorded/selected.sqlite", true ) . ";" );'`
@@ -100,7 +102,7 @@ Feature: Select the configured SQLite database for file operations
       {OTHER_HASH}
       """
 
-  @require-sqlite
+  @require-sqlite @require-bin-sqlite3
   Scenario: Resolve the recorded secret path without loading the drop-in
     Given a WP install
     When I run `wp eval 'mkdir( "recorded" ); copy( defined( "DB_PATH" ) ? DB_PATH : FQDB, "recorded/selected.sqlite" ); copy( "recorded/selected.sqlite", ".ht.sqlite" ); file_put_contents( "recorded/db-path.php", "<?php return " . var_export( getcwd() . "/recorded/selected.sqlite", true ) . ";" );'`
