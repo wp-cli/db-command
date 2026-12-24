@@ -103,6 +103,52 @@ Feature: Export a WordPress database
       """
     And the wp_cli_test.sql file should not exist
 
+  # On GTID-enabled servers mysqldump writes SET @@GLOBAL.GTID_PURGED into the
+  # dump, which then cannot be imported back (ERROR 3546/1227). Export turns
+  # GTIDs off by default when the dump client supports --set-gtid-purged.
+  @skip-sqlite
+  @skip-windows
+  Scenario: Export disables GTID purged statements by default
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)" ;;
+        --help) echo "  --set-gtid-purged[=name]  Add 'SET @@GLOBAL.GTID_PURGED' to the output." ;;
+        *) echo "$@" > mysqldump-args.txt ;;
+      esac
+      exit 0
+      """
+    And a fake-bin/mariadb-dump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)" ;;
+        --help) echo "  --set-gtid-purged[=name]  Add 'SET @@GLOBAL.GTID_PURGED' to the output." ;;
+        *) echo "$@" > mysqldump-args.txt ;;
+      esac
+      exit 0
+      """
+
+    When I run `chmod +x fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql`
+    Then the mysqldump-args.txt file should contain:
+      """
+      --set-gtid-purged=OFF
+      """
+
+    # An explicit --set-gtid-purged value is respected, not overridden.
+    When I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --set-gtid-purged=ON`
+    Then the mysqldump-args.txt file should contain:
+      """
+      --set-gtid-purged=ON
+      """
+    And the mysqldump-args.txt file should not contain:
+      """
+      --set-gtid-purged=OFF
+      """
+
   # Only the MariaDB dump client supports --ignore-table-data.
   @require-mariadb
   Scenario: Exclude data of certain tables when exporting the database
