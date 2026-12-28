@@ -451,6 +451,11 @@ Runs `mysqldump` utility using `DB_HOST`, `DB_NAME`, `DB_USER` and
 `DB_PASSWORD` database credentials specified in wp-config.php. Accepts any valid [`mysqldump` flags](https://dev.mysql.com/doc/en/mysqldump.html#mysqldump-option-summary).
 Requires `mysqldump` or `mariadb-dump` client binary to be available.
 
+Passes `--set-gtid-purged=OFF` by default when the dump client supports it,
+so dumps from GTID-enabled servers can be imported back into the same server
+or without global privileges. Pass `--set-gtid-purged=AUTO` to keep GTID
+statements, e.g. when seeding a replica.
+
 **OPTIONS**
 
 	[<file>]
@@ -525,6 +530,10 @@ Requires `mysqldump` or `mariadb-dump` client binary to be available.
 
     # Skip data of certain tables from the exported database
     $ wp db export --exclude_tables_data=wp_actionscheduler_logs
+    Success: Exported to 'wordpress_dbase-db72bb5.sql'.
+
+    # Export database and keep GTID statements (e.g. to seed a replica)
+    $ wp db export --set-gtid-purged=AUTO
     Success: Exported to 'wordpress_dbase-db72bb5.sql'.
 
     # Export database to STDOUT.

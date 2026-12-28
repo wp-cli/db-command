@@ -675,6 +675,11 @@ class DB_Command extends WP_CLI_Command {
 	 * `DB_PASSWORD` database credentials specified in wp-config.php. Accepts any valid [`mysqldump` flags](https://dev.mysql.com/doc/en/mysqldump.html#mysqldump-option-summary).
 	 * Requires `mysqldump` or `mariadb-dump` client binary to be available.
 	 *
+	 * Passes `--set-gtid-purged=OFF` by default when the dump client supports it,
+	 * so dumps from GTID-enabled servers can be imported back into the same server
+	 * or without global privileges. Pass `--set-gtid-purged=AUTO` to keep GTID
+	 * statements, e.g. when seeding a replica.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [<file>]
@@ -749,6 +754,10 @@ class DB_Command extends WP_CLI_Command {
 	 *
 	 *     # Skip data of certain tables from the exported database
 	 *     $ wp db export --exclude_tables_data=wp_actionscheduler_logs
+	 *     Success: Exported to 'wordpress_dbase-db72bb5.sql'.
+	 *
+	 *     # Export database and keep GTID statements (e.g. to seed a replica)
+	 *     $ wp db export --set-gtid-purged=AUTO
 	 *     Success: Exported to 'wordpress_dbase-db72bb5.sql'.
 	 *
 	 *     # Export database to STDOUT.
@@ -831,6 +840,24 @@ class DB_Command extends WP_CLI_Command {
 
 		if ( ! Utils\get_flag_value( $assoc_args, 'include-tablespaces', false ) ) {
 			$default_arguments[] = '--no-tablespaces';
+		}
+
+		/*
+		 * On servers with GTIDs enabled, mysqldump writes
+		 * SET @@GLOBAL.GTID_PURGED statements into the dump by default.
+		 * Importing such a dump back into the same server fails with
+		 * ERROR 3546 (the GTID set overlaps @@GLOBAL.GTID_EXECUTED), and
+		 * importing as a user without SUPER/SYSTEM_VARIABLES_ADMIN fails
+		 * with ERROR 1227, so the dump cannot be restored at all. A
+		 * WordPress site export does not need to restore GTIDs, so turn
+		 * them off by default, as mysqldump's own warning suggests.
+		 * Users who need GTIDs can pass --set-gtid-purged explicitly.
+		 * Only add the flag when the dump client supports it, as
+		 * MariaDB's client may not.
+		 */
+		if ( ! isset( $assoc_args['set-gtid-purged'] )
+			&& $this->command_supports_option( $mysqldump_binary, 'set-gtid-purged' ) ) {
+			$default_arguments[] = '--set-gtid-purged=OFF';
 		}
 
 		$command = $initial_command . implode( ' ', $default_arguments );
@@ -948,9 +975,14 @@ class DB_Command extends WP_CLI_Command {
 	 * @return bool Whether the option is listed in help output.
 	 */
 	private function command_supports_option( $command, $option ) {
-		$result = Process::create( escapeshellarg( $command ) . ' --help' )->run();
+		static $help_output = [];
 
-		return false !== strpos( $result->stdout . $result->stderr, $option );
+		if ( ! isset( $help_output[ $command ] ) ) {
+			$result                  = Process::create( escapeshellarg( $command ) . ' --help' )->run();
+			$help_output[ $command ] = $result->stdout . $result->stderr;
+		}
+
+		return false !== strpos( $help_output[ $command ], $option );
 	}
 
 	/**
