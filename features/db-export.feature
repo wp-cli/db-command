@@ -244,6 +244,71 @@ Feature: Export a WordPress database
     And the contents of the dump-calls.log file should not match /--tables/
 
   @skip-sqlite
+  Scenario: Exclude data of certain tables combined with other options of the dump client
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
+      esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
+      exit 0
+      """
+
+    When I run `chmod +x fake-bin/mysqldump`
+    And I run `cp fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users --databases --set-gtid-purged=ON`
+    Then the contents of the dump-calls.log file should match /--no-data --tables wp_users .*--set-gtid-purged=OFF/
+    And the contents of the dump-calls.log file should not match /--no-data .*--databases/
+    And the contents of the dump-calls.log file should match /--ignore-table \S*\.wp_users .*--databases .*--set-gtid-purged=ON/
+
+    When I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.xml --exclude_tables_data=wp_users --xml`
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The --exclude_tables_data option cannot be combined with --xml
+      """
+    And the wp_cli_test.xml file should not exist
+
+    # The tables are looked up with the connection options of the export.
+    When I run `wp config set DB_PASSWORD wrong-password`
+    And I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_missing --dbpass={DB_PASSWORD}`
+    Then the return code should be 0
+    And the contents of the dump-calls.log file should not match /--tables .*wp_missing/
+
+  @skip-sqlite
+  Scenario: Import an export without the data of a table that is used by a view
+    Given a WP install
+    And I run `wp db query "CREATE VIEW wp_a_user_view AS SELECT ID FROM wp_users"`
+
+    When I run `wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_usermeta`
+    And I run `wp db reset --yes`
+    And I run `wp db import wp_cli_test.sql`
+    And I run `wp db query "SELECT CONCAT( 'users:', COUNT(*) ) FROM wp_a_user_view" --skip-column-names`
+    Then STDOUT should contain:
+      """
+      users:0
+      """
+
+    When I run `wp db query "SELECT CONCAT( 'posts:', COUNT(*) > 0 ) FROM wp_posts" --skip-column-names`
+    Then STDOUT should contain:
+      """
+      posts:1
+      """
+
+  @skip-sqlite
   Scenario: Exporting the structure of tables without their data fails
     Given a WP install
     And a fake-bin/mysqldump file:

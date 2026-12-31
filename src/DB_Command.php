@@ -890,9 +890,8 @@ class DB_Command extends WP_CLI_Command {
 			}
 		}
 
-		$exclude_tables_data  = Utils\get_flag_value( $assoc_args, 'exclude_tables_data', '' );
-		$structure_only_dump  = '';
-		$structure_only_names = [];
+		$exclude_tables_data = Utils\get_flag_value( $assoc_args, 'exclude_tables_data', '' );
+		$structure_only_dump = '';
 		unset( $assoc_args['exclude_tables_data'] );
 		if ( is_string( $exclude_tables_data ) && '' !== trim( $exclude_tables_data, ', ' ) ) {
 			// The dump client ignores --ignore-table-data for tables named with --tables.
@@ -900,8 +899,7 @@ class DB_Command extends WP_CLI_Command {
 				WP_CLI::error( 'The --exclude_tables_data option cannot be combined with --tables.' );
 			}
 
-			// --ignore-table-data is a dump client option, so check the client rather than the server.
-			$supports_ignore_table_data = $this->command_supports_option( $mysqldump_binary, 'ignore-table-data' );
+			$tables = array_values( array_diff( array_map( 'trim', explode( ',', $exclude_tables_data ) ), [ '' ] ) );
 
 			// WP-CLI parses --no-data as `data => false`, but --no-data=true is kept as it is.
 			$is_negated = static function ( $flag ) use ( $assoc_args ) {
@@ -909,77 +907,50 @@ class DB_Command extends WP_CLI_Command {
 					|| filter_var( Utils\get_flag_value( $assoc_args, "no-{$flag}", false ), FILTER_VALIDATE_BOOLEAN );
 			};
 
-			// With --no-data, every table is exported without its data already.
-			$no_data = $is_negated( 'data' );
-
-			$tables = explode( ',', trim( $exclude_tables_data, ',' ) );
-			foreach ( $tables as $table ) {
-				$table = trim( $table );
-				if ( '' === $table ) {
-					continue;
-				}
-
-				if ( $supports_ignore_table_data ) {
+			// --ignore-table-data is a dump client option, so check the client rather than the server.
+			if ( $this->command_supports_option( $mysqldump_binary, 'ignore-table-data' ) ) {
+				foreach ( $tables as $table ) {
 					$command           .= ' --ignore-table-data';
 					$command           .= ' %s';
 					$command_esc_args[] = DB_NAME . '.' . $table;
-					continue;
 				}
+			} elseif ( ! $is_negated( 'data' ) ) {
+				// MySQL's mysqldump has no --ignore-table-data. Skip the tables in the main dump,
+				// and add their structure from a separate dump.
+				$tables      = array_values( array_diff( $tables, $ignored_tables ) );
+				$views       = [];
+				$table_types = $this->get_table_types( $assoc_args, $defaults_flag );
 
-				if ( $no_data || in_array( $table, $ignored_tables, true ) ) {
-					continue;
-				}
-
-				// MySQL's mysqldump has no --ignore-table-data. Skip the table in this dump,
-				// and add its structure from a separate dump below.
-				$structure_only_names[] = $table;
-				$command               .= ' --ignore-table';
-				$command               .= ' %s';
-				$command_esc_args[]     = DB_NAME . '.' . $table;
-			}
-
-			// Without table definitions in the export there is no structure to add.
-			if ( $is_negated( 'create-info' ) ) {
-				$structure_only_names = [];
-			}
-
-			// Like --ignore-table-data, skip the tables that do not exist, so a list can be shared by sites that have different tables.
-			if ( ! empty( $structure_only_names ) ) {
-				$existing_tables = $this->get_existing_tables( $structure_only_names, $assoc_args );
-				if ( null !== $existing_tables ) {
-					$structure_only_names = array_values(
+				if ( null !== $table_types ) {
+					// Like --ignore-table-data, skip tables that do not exist. Views have no data.
+					$tables = array_values(
 						array_filter(
-							$structure_only_names,
-							static function ( $table ) use ( $existing_tables ) {
-								return in_array( strtolower( $table ), $existing_tables, true );
+							$tables,
+							static function ( $table ) use ( $table_types ) {
+								$table_types = array_change_key_case( $table_types );
+								return isset( $table_types[ strtolower( $table ) ] ) && 'VIEW' !== $table_types[ strtolower( $table ) ];
 							}
 						)
 					);
-				}
-			}
 
-			if ( ! empty( $structure_only_names ) ) {
-				WP_CLI::debug( 'The dump client does not support --ignore-table-data. Exporting the structure of these tables in a separate dump: ' . implode( ', ', $structure_only_names ), 'db' );
-
-				$structure_command = $initial_command . implode( ' ', $default_arguments ) . ' --no-data --tables';
-				$structure_args    = [ $mysqldump_binary, DB_NAME ];
-				foreach ( $structure_only_names as $table ) {
-					$structure_command .= ' %s';
-					$structure_args[]   = $table;
+					// A view can only be created after the tables it uses, so export all views with the separate dump.
+					$views = array_values( array_diff( array_map( 'strval', array_keys( $table_types, 'VIEW', true ) ), $ignored_tables ) );
 				}
 
-				// Routines and events belong to the main dump only. The output goes to memory, to be added to the export.
-				$structure_assoc_args = $assoc_args;
-				unset( $structure_assoc_args['result-file'], $structure_assoc_args['routines'], $structure_assoc_args['events'], $structure_assoc_args['porcelain'] );
+				// Without table definitions in the export there is no structure to add.
+				if ( ! empty( $tables ) && ! $is_negated( 'create-info' ) ) {
+					if ( Utils\get_flag_value( $assoc_args, 'xml' ) ) {
+						WP_CLI::error( sprintf( 'The --exclude_tables_data option cannot be combined with --xml, because "%s" does not support --ignore-table-data.', $mysqldump_binary ) );
+					}
 
-				list( $structure_only_dump, $structure_stderr, $structure_exit_code ) = self::run(
-					Utils\esc_cmd( $structure_command, ...$structure_args ),
-					$structure_assoc_args,
-					false
-				);
+					$tables              = array_merge( $tables, $views );
+					$structure_only_dump = $this->get_structure_dump( $mysqldump_binary, $defaults_flag, $default_arguments, $tables, $assoc_args );
+				}
 
-				if ( 0 !== $structure_exit_code ) {
-					WP_CLI::error( sprintf( 'Could not export the structure of the tables listed in --exclude_tables_data: %s', trim( $structure_stderr ) ) );
+				foreach ( $tables as $table ) {
+					$command           .= ' --ignore-table';
+					$command           .= ' %s';
+					$command_esc_args[] = DB_NAME . '.' . $table;
 				}
 			}
 		}
@@ -1008,40 +979,97 @@ class DB_Command extends WP_CLI_Command {
 	}
 
 	/**
-	 * Get the names of those tables from a list that exist in the database.
+	 * Dump the structure of tables and views without their data.
 	 *
-	 * @param string[] $tables     Table names.
-	 * @param array    $assoc_args Associative arguments.
-	 * @return string[]|null Existing table names in lower case, or null if they could not be queried.
+	 * @param string   $mysqldump_binary  Path to the dump client.
+	 * @param string   $defaults_flag     Flag that controls the use of MySQL option files.
+	 * @param string[] $default_arguments Arguments of the main dump, the first one is the placeholder for the database.
+	 * @param string[] $tables            Names of the tables and views.
+	 * @param array    $assoc_args        Associative arguments of the main dump.
+	 * @return string SQL dump.
 	 */
-	private function get_existing_tables( $tables, $assoc_args ) {
-		$names = array_map(
-			static function ( $table ) {
-				return "'" . str_replace( [ '\\', "'" ], [ '\\\\', "\\'" ], $table ) . "'";
-			},
-			$tables
+	private function get_structure_dump( $mysqldump_binary, $defaults_flag, $default_arguments, $tables, $assoc_args ) {
+		// The main dump already covers what does not belong to a single table.
+		$assoc_args = array_diff_key(
+			$assoc_args,
+			array_flip(
+				[
+					'result-file',
+					'porcelain',
+					'routines',
+					'events',
+					'databases',
+					'all-databases',
+					'source-data',
+					'master-data',
+					'dump-replica',
+					'dump-slave',
+					'delete-source-logs',
+					'delete-master-logs',
+					'flush-logs',
+				]
+			)
 		);
 
-		$query = 'SELECT table_name FROM information_schema.`TABLES` '
-				. "WHERE table_schema = '" . DB_NAME . "' "
-				. 'AND table_name IN (' . implode( ', ', $names ) . ');';
+		// Set the GTIDs only once. COMMENTED still keeps the statements out of the binary log.
+		if ( isset( $assoc_args['set-gtid-purged'] ) && 'OFF' !== strtoupper( (string) $assoc_args['set-gtid-purged'] ) ) {
+			$assoc_args['set-gtid-purged'] = $this->command_supports_option( $mysqldump_binary, 'COMMENTED' ) ? 'COMMENTED' : 'OFF';
+		}
+
+		$command = '%s' . $defaults_flag . ' ' . implode( ' ', $default_arguments ) . ' --no-data --tables' . str_repeat( ' %s', count( $tables ) );
 
 		list( $stdout, $stderr, $exit_code ) = self::run(
-			sprintf(
-				'%s%s --no-auto-rehash --batch --skip-column-names',
-				self::get_escaped_mysql_binary_path(),
-				$this->get_defaults_flag_string( $assoc_args )
-			),
-			[ 'execute' => $query ],
+			Utils\esc_cmd( $command, $mysqldump_binary, DB_NAME, ...$tables ),
+			$assoc_args,
 			false
 		);
 
 		if ( $exit_code ) {
-			WP_CLI::debug( 'Could not list the existing tables' . ( ! empty( $stderr ) ? ": {$stderr}" : '.' ), 'db' );
+			WP_CLI::error( sprintf( 'Could not export the structure of the tables listed in --exclude_tables_data: %s', trim( $stderr ) ) );
+		}
+
+		return $stdout;
+	}
+
+	/**
+	 * Get the types of all tables and views in the database.
+	 *
+	 * @param array  $assoc_args    Associative arguments of the export, for the connection options.
+	 * @param string $defaults_flag Flag that controls the use of MySQL option files.
+	 * @return array<string>|null Types (such as 'BASE TABLE' or 'VIEW') by table name, or null if they could not be queried.
+	 */
+	private function get_table_types( $assoc_args, $defaults_flag ) {
+		// Connect in the same way as the dump client.
+		$query_args = array_filter(
+			$assoc_args,
+			static function ( $option ) {
+				return 1 === preg_match( '/^(dbuser|dbpass|user|password|host|port|socket|protocol|login-path|default-auth|plugin-dir|enable-cleartext-plugin|(skip-)?(ssl|tls|get-server-public-key|server-public-key)(-.+)?)$/', (string) $option );
+			},
+			ARRAY_FILTER_USE_KEY
+		);
+
+		$query_args['execute'] = "SELECT table_name, table_type FROM information_schema.`TABLES` WHERE table_schema = '" . DB_NAME . "';";
+
+		list( $stdout, $stderr, $exit_code ) = self::run(
+			self::get_escaped_mysql_binary_path() . $defaults_flag . ' --no-auto-rehash --batch --skip-column-names',
+			$query_args,
+			false
+		);
+
+		if ( $exit_code ) {
+			WP_CLI::debug( "Could not list the tables: {$stderr}", 'db' );
 			return null;
 		}
 
-		return array_map( 'strtolower', array_filter( array_map( 'trim', explode( "\n", $stdout ) ) ) );
+		$types = [];
+		foreach ( explode( "\n", trim( $stdout ) ) as $line ) {
+			$columns = explode( "\t", trim( $line ) );
+			if ( 2 === count( $columns ) ) {
+				$types[ $columns[0] ] = $columns[1];
+			}
+		}
+
+		return $types;
 	}
 
 	/**
