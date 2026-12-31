@@ -917,25 +917,21 @@ class DB_Command extends WP_CLI_Command {
 			} elseif ( ! $is_negated( 'data' ) ) {
 				// MySQL's mysqldump has no --ignore-table-data. Skip the tables in the main dump,
 				// and add their structure from a separate dump.
-				$tables      = array_values( array_diff( $tables, $ignored_tables ) );
-				$views       = [];
-				$table_types = $this->get_table_types( $assoc_args, $defaults_flag );
+				$table_types     = $this->get_table_types( $assoc_args, $defaults_flag );
+				$lowercase_types = array_change_key_case( $table_types );
 
-				if ( null !== $table_types ) {
-					// Like --ignore-table-data, skip tables that do not exist. Views have no data.
-					$tables = array_values(
-						array_filter(
-							$tables,
-							static function ( $table ) use ( $table_types ) {
-								$table_types = array_change_key_case( $table_types );
-								return isset( $table_types[ strtolower( $table ) ] ) && 'VIEW' !== $table_types[ strtolower( $table ) ];
-							}
-						)
-					);
+				// Like --ignore-table-data, skip tables that do not exist. Views have no data.
+				$tables = array_values(
+					array_filter(
+						array_diff( $tables, $ignored_tables ),
+						static function ( $table ) use ( $lowercase_types ) {
+							return 'VIEW' !== ( $lowercase_types[ strtolower( $table ) ] ?? 'VIEW' );
+						}
+					)
+				);
 
-					// A view can only be created after the tables it uses, so export all views with the separate dump.
-					$views = array_values( array_diff( array_map( 'strval', array_keys( $table_types, 'VIEW', true ) ), $ignored_tables ) );
-				}
+				// A view can only be created after the tables it uses, so export all views with the separate dump.
+				$views = array_values( array_diff( array_map( 'strval', array_keys( $table_types, 'VIEW', true ) ), $ignored_tables ) );
 
 				// Without table definitions in the export there is no structure to add.
 				if ( ! empty( $tables ) && ! $is_negated( 'create-info' ) ) {
@@ -1011,11 +1007,6 @@ class DB_Command extends WP_CLI_Command {
 			)
 		);
 
-		// Set the GTIDs only once. COMMENTED still keeps the statements out of the binary log.
-		if ( isset( $assoc_args['set-gtid-purged'] ) && 'OFF' !== strtoupper( (string) $assoc_args['set-gtid-purged'] ) ) {
-			$assoc_args['set-gtid-purged'] = $this->command_supports_option( $mysqldump_binary, 'COMMENTED' ) ? 'COMMENTED' : 'OFF';
-		}
-
 		$command = '%s' . $defaults_flag . ' ' . implode( ' ', $default_arguments ) . ' --no-data --tables' . str_repeat( ' %s', count( $tables ) );
 
 		list( $stdout, $stderr, $exit_code ) = self::run(
@@ -1028,7 +1019,8 @@ class DB_Command extends WP_CLI_Command {
 			WP_CLI::error( sprintf( 'Could not export the structure of the tables listed in --exclude_tables_data: %s', trim( $stderr ) ) );
 		}
 
-		return $stdout;
+		// The main dump already sets the GTIDs, and they can be set only once.
+		return (string) preg_replace( '/^SET @@GLOBAL\.GTID_PURGED=[^;]*;\R?/m', '', $stdout, 1 );
 	}
 
 	/**
@@ -1036,7 +1028,7 @@ class DB_Command extends WP_CLI_Command {
 	 *
 	 * @param array  $assoc_args    Associative arguments of the export, for the connection options.
 	 * @param string $defaults_flag Flag that controls the use of MySQL option files.
-	 * @return array<string>|null Types (such as 'BASE TABLE' or 'VIEW') by table name, or null if they could not be queried.
+	 * @return array<string> Types (such as 'BASE TABLE' or 'VIEW') by table name.
 	 */
 	private function get_table_types( $assoc_args, $defaults_flag ) {
 		// Connect in the same way as the dump client.
@@ -1057,8 +1049,7 @@ class DB_Command extends WP_CLI_Command {
 		);
 
 		if ( $exit_code ) {
-			WP_CLI::debug( "Could not list the tables: {$stderr}", 'db' );
-			return null;
+			WP_CLI::error( sprintf( 'Could not list the tables for --exclude_tables_data: %s', trim( $stderr ) ) );
 		}
 
 		$types = [];

@@ -263,6 +263,9 @@ Feature: Export a WordPress database
         *" --no-data "*) output="-- structure pass" ;;
         *) output="-- data pass" ;;
       esac
+      case " $* " in
+        *" --set-gtid-purged=ON "*) output=$(printf "SET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ 'a:1-2,\nb:1-3';\n%s" "$output") ;;
+      esac
       if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
       exit 0
       """
@@ -270,9 +273,19 @@ Feature: Export a WordPress database
     When I run `chmod +x fake-bin/mysqldump`
     And I run `cp fake-bin/mysqldump fake-bin/mariadb-dump`
     And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users --databases --set-gtid-purged=ON`
-    Then the contents of the dump-calls.log file should match /--no-data --tables wp_users .*--set-gtid-purged=OFF/
-    And the contents of the dump-calls.log file should not match /--no-data .*--databases/
-    And the contents of the dump-calls.log file should match /--ignore-table \S*\.wp_users .*--databases .*--set-gtid-purged=ON/
+    Then the contents of the dump-calls.log file should not match /--no-data .*--databases/
+    And the contents of the dump-calls.log file should match /--ignore-table \S*\.wp_users .*--databases/
+    And the wp_cli_test.sql file should contain:
+      """
+      -- structure pass
+      """
+
+    # The GTIDs can be set only once.
+    When I run `grep -c -e GTID_PURGED -e b:1-3 wp_cli_test.sql`
+    Then STDOUT should be:
+      """
+      2
+      """
 
     When I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.xml --exclude_tables_data=wp_users --xml`
     Then the return code should be 1
@@ -287,6 +300,35 @@ Feature: Export a WordPress database
     And I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_missing --dbpass={DB_PASSWORD}`
     Then the return code should be 0
     And the contents of the dump-calls.log file should not match /--tables .*wp_missing/
+
+  @skip-sqlite
+  Scenario: Exclude data of certain tables when the tables cannot be listed
+    Given a WP install
+    And a fake-bin/mysql file:
+      """
+      #!/bin/sh
+      case " $* " in
+        *" --version "*) echo "mysql  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+      esac
+      echo "ERROR 1045 (28000): Access denied" >&2
+      exit 1
+      """
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"
+      """
+
+    When I run `chmod +x fake-bin/mysql fake-bin/mysqldump`
+    And I run `cp fake-bin/mysql fake-bin/mariadb`
+    And I run `cp fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users`
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Could not list the tables for --exclude_tables_data: ERROR 1045 (28000): Access denied
+      """
+    And the wp_cli_test.sql file should not exist
 
   @skip-sqlite
   Scenario: Import an export without the data of a table that is used by a view
