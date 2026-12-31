@@ -301,6 +301,53 @@ Feature: Export a WordPress database
     Then the return code should be 0
     And the contents of the dump-calls.log file should not match /--tables .*wp_missing/
 
+  # The real option is tested with MariaDB below.
+  @skip-sqlite
+  Scenario: Exclude data of certain tables with a dump client that supports it
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case " $* " in
+        *" --version "*) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        *" --help "*) echo "  --ignore-table-data=name Do not dump the specified table data."; exit 0 ;;
+      esac
+      echo "$@" >> dump-calls.log
+      """
+
+    When I run `chmod +x fake-bin/mysqldump`
+    And I run `cp fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_options`
+    Then the contents of the dump-calls.log file should match /--ignore-table-data \S*\.wp_users --ignore-table-data \S*\.wp_options/
+    And the contents of the dump-calls.log file should not match /--no-data/
+
+  @skip-sqlite
+  Scenario: Adding the structure of tables without their data to the export fails
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case " $* " in
+        *" --version "*) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)" ;;
+        *" --help "*) echo "  --ignore-table=name Do not dump the specified table." ;;
+        *" --no-data "*) echo "-- structure pass" ;;
+        *) mkdir wp_cli_test.sql ;;
+      esac
+      """
+
+    When I run `chmod +x fake-bin/mysqldump`
+    And I run `cp fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users`
+    Then the return code should be 1
+    And STDOUT should not contain:
+      """
+      Success:
+      """
+    And STDERR should contain:
+      """
+      Error: Could not add the table structures to 'wp_cli_test.sql'.
+      """
+
   @skip-sqlite
   Scenario: Exclude data of certain tables when the tables cannot be listed
     Given a WP install
