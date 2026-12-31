@@ -71,37 +71,172 @@ Feature: Export a WordPress database
       """
 
   # Support depends on the dump client, not the server (e.g. mariadb-dump works against a MySQL server),
-  # so fake a dump client without --ignore-table-data, like MySQL's mysqldump.
+  # so fake a dump client without --ignore-table-data, like MySQL's mysqldump. It dumps the structure
+  # of the tables in a second pass, which the fake client marks in its output.
   @skip-sqlite
-  Scenario: Exclude data of certain tables is not supported by the dump client
+  Scenario: Exclude data of certain tables with a dump client that does not support it
     Given a WP install
     And a fake-bin/mysqldump file:
       """
       #!/bin/sh
       case "$1" in
-        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)" ;;
-        --help) echo "  --ignore-table=name Do not dump the specified table." ;;
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
       esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
       exit 0
       """
     And a fake-bin/mariadb-dump file:
       """
       #!/bin/sh
       case "$1" in
-        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)" ;;
-        --help) echo "  --ignore-table=name Do not dump the specified table." ;;
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
       esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
       exit 0
       """
 
     When I run `chmod +x fake-bin/mysqldump fake-bin/mariadb-dump`
-    And I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users`
-    Then the return code should be 1
-    And STDERR should contain:
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_options`
+    Then STDOUT should contain:
       """
-      Error: The --exclude_tables_data option requires a dump client that supports --ignore-table-data
+      Success: Exported to 'wp_cli_test.sql'.
       """
-    And the wp_cli_test.sql file should not exist
+    And the wp_cli_test.sql file should contain:
+      """
+      -- data pass
+      """
+    And the wp_cli_test.sql file should contain:
+      """
+      -- structure pass
+      """
+    And the contents of the dump-calls.log file should match /--no-data --tables wp_users wp_options/
+    And the contents of the dump-calls.log file should match /--ignore-table \S*\.wp_users --ignore-table \S*\.wp_options/
+
+  @skip-sqlite
+  Scenario: Exclude data of certain tables to STDOUT with a dump client that does not support it
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
+      esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
+      exit 0
+      """
+    And a fake-bin/mariadb-dump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
+      esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
+      exit 0
+      """
+
+    When I run `chmod +x fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export - --exclude_tables_data=wp_users`
+    Then STDOUT should contain:
+      """
+      -- data pass
+      """
+    And STDOUT should contain:
+      """
+      -- structure pass
+      """
+
+  @skip-sqlite
+  Scenario: Exclude data of certain tables with --no-data needs no second dump
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
+      esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
+      exit 0
+      """
+    And a fake-bin/mariadb-dump file:
+      """
+      #!/bin/sh
+      case "$1" in
+        --version) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)"; exit 0 ;;
+        --help) echo "  --ignore-table=name Do not dump the specified table."; exit 0 ;;
+      esac
+      echo "$@" >> dump-calls.log
+      for arg in "$@"; do
+        case "$arg" in
+          --result-file=*) result_file=$(echo "$arg" | sed 's/^--result-file=//') ;;
+        esac
+      done
+      case " $* " in
+        *" --no-data "*) output="-- structure pass" ;;
+        *) output="-- data pass" ;;
+      esac
+      if [ -n "$result_file" ]; then echo "$output" > "$result_file"; else echo "$output"; fi
+      exit 0
+      """
+
+    When I run `chmod +x fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --no-data --exclude_tables_data=wp_users`
+    Then the contents of the dump-calls.log file should not match /--ignore-table/
+    And the contents of the dump-calls.log file should not match /--tables/
 
   # On GTID-enabled servers mysqldump writes SET @@GLOBAL.GTID_PURGED into the
   # dump, which then cannot be imported back (ERROR 3546/1227). Export turns
