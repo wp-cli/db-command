@@ -118,7 +118,7 @@ Feature: Export a WordPress database
       """
 
     When I run `chmod +x fake-bin/mysqldump fake-bin/mariadb-dump`
-    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_options`
+    And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users,wp_options,wp_missing`
     Then STDOUT should contain:
       """
       Success: Exported to 'wp_cli_test.sql'.
@@ -132,6 +132,7 @@ Feature: Export a WordPress database
       -- structure pass
       """
     And the contents of the dump-calls.log file should match /--no-data --tables wp_users wp_options/
+    And the contents of the dump-calls.log file should not match /--tables .*wp_missing/
     And the contents of the dump-calls.log file should match /--ignore-table \S*\.wp_users --ignore-table \S*\.wp_options/
 
   @skip-sqlite
@@ -190,7 +191,7 @@ Feature: Export a WordPress database
       """
 
   @skip-sqlite
-  Scenario: Exclude data of certain tables with --no-data needs no second dump
+  Scenario: Exclude data of certain tables with --no-data or --no-create-info needs no separate dump
     Given a WP install
     And a fake-bin/mysqldump file:
       """
@@ -237,6 +238,34 @@ Feature: Export a WordPress database
     And I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --no-data --exclude_tables_data=wp_users`
     Then the contents of the dump-calls.log file should not match /--ignore-table/
     And the contents of the dump-calls.log file should not match /--tables/
+
+    When I run `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --no-create-info --exclude_tables_data=wp_users`
+    Then the contents of the dump-calls.log file should match /--ignore-table \S*\.wp_users/
+    And the contents of the dump-calls.log file should not match /--tables/
+
+  @skip-sqlite
+  Scenario: Exporting the structure of tables without their data fails
+    Given a WP install
+    And a fake-bin/mysqldump file:
+      """
+      #!/bin/sh
+      case " $* " in
+        *" --version "*) echo "mysqldump  Ver 8.0.40 for Linux on x86_64 (MySQL Community Server - GPL)" ;;
+        *" --help "*) echo "  --ignore-table=name Do not dump the specified table." ;;
+        *" --no-data "*) echo "mysqldump: Got error: 1045: Access denied" >&2; exit 2 ;;
+      esac
+      exit 0
+      """
+
+    When I run `chmod +x fake-bin/mysqldump`
+    And I run `cp fake-bin/mysqldump fake-bin/mariadb-dump`
+    And I try `env PATH={RUN_DIR}/fake-bin:$PATH wp db export wp_cli_test.sql --exclude_tables_data=wp_users`
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Could not export the structure of the tables listed in --exclude_tables_data: mysqldump: Got error: 1045: Access denied
+      """
+    And the wp_cli_test.sql file should not exist
 
   # On GTID-enabled servers mysqldump writes SET @@GLOBAL.GTID_PURGED into the
   # dump, which then cannot be imported back (ERROR 3546/1227). Export turns
